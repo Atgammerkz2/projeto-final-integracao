@@ -1,0 +1,116 @@
+# ------------------------------------------------------
+# THIS FILE WAS AUTOMATICALLY GENERATED (DO NOT MODIFY)
+# ------------------------------------------------------
+
+"""Dados do cliente"""
+type ClienteType {
+  """Documento (CPF/CNPJ) do cliente"""
+  documento: String
+
+  """E-mail do cliente"""
+  email: String!
+
+  """Identificador único do cliente"""
+  id: ID!
+
+  """Nome completo do cliente"""
+  nome: String!
+
+  """Telefone de contato"""
+  telefone: String
+}
+
+"""Dados para criação de um novo pedido"""
+input CriarPedidoInput {
+  """ID do cliente que está fazendo o pedido"""
+  idCliente: ID!
+
+  """Observação adicional sobre o pedido"""
+  observacao: String
+
+  """Status inicial do pedido (padrão: ABERTO)"""
+  status: String
+
+  """Se true, roteia para a fila prioritária independente do valor"""
+  urgente: Boolean
+
+  """Valor total do pedido para roteamento via CBR"""
+  valor: Float
+}
+
+"""
+A date-time string at UTC, such as 2019-12-03T09:54:33Z, compliant with the date-time format.
+"""
+scalar DateTime
+
+"""Item individual de um pedido"""
+type ItemPedidoType {
+  """Identificador único do item"""
+  id: ID!
+
+  """Preço unitário no momento da compra"""
+  precoUnitario: Float!
+
+  """Dados do produto"""
+  produto: ProdutoType!
+
+  """Quantidade do produto"""
+  quantidade: Int!
+
+  """Subtotal do item (quantidade × preço unitário)"""
+  subtotal: Float!
+}
+
+type Mutation {
+  """
+  Cria um novo pedido, salva no banco e publica mensagem via Content-Based Router
+  """
+  criarPedido(input: CriarPedidoInput!): PedidoType!
+}
+
+"""Pedido realizado por um cliente"""
+type PedidoType {
+  cliente: ClienteType!
+
+  """Data e hora de criação do pedido"""
+  dataPedido: DateTime!
+
+  """Identificador único do pedido"""
+  id: ID!
+  itens: [ItemPedidoType!]!
+
+  """Observação adicional"""
+  observacao: String
+
+  """Status atual do pedido"""
+  status: String!
+  valorTotal: Float!
+}
+
+"""Produto do catálogo"""
+type ProdutoType {
+  """Descrição do produto"""
+  descricao: String
+
+  """Quantidade disponível em estoque"""
+  estoque: Int!
+
+  """Identificador único do produto"""
+  id: ID!
+
+  """Nome do produto"""
+  nome: String!
+
+  """Preço de venda atual"""
+  preco: Float!
+}
+
+type Query {
+  """Retorna um pedido específico pelo ID"""
+  pedido(id: ID!): PedidoType
+
+  """
+  Retorna todos os pedidos com dados consolidados do cliente, itens e valor total
+  """
+  pedidos: [PedidoType!]!
+}
