@@ -33,7 +33,7 @@ Este projeto é um sistema completo de back-office para gerenciamento de pedidos
 - **API REST** (NestJS) para operações CRUD de Clientes, Produtos e Pedidos.
 - **GraphQL** (Apollo Server) para consultas consolidadas e com relacionamentos.
 - **Mensageria Assíncrona** (RabbitMQ + amqplib) com o padrão **Content-Based Router** para rotear pedidos em filas diferentes baseando-se no conteúdo da mensagem.
-- **Workers/Consumers** independentes que processam eventos assíncronos de faturamento, notificação e controle de estoque.
+- **Pipeline de Consumers** no backend: uma única assinatura RabbitMQ no `EstoqueConsumer`, seguida de etapas sequenciais de faturamento e notificação.
 - **Exportação de Dados** (JSON/XML) via o padrão **Message Translator**.
 - **Frontend React** (Vite + TypeScript) com CRUD completo, design premium e integração GraphQL via Apollo Client.
 
@@ -51,14 +51,14 @@ Este projeto é um sistema completo de back-office para gerenciamento de pedidos
 ┌────────────────────────────▼─────────────────────────────────────────┐
 │                     BACKEND (NestJS - :3000)                         │
 │                                                                      │
-│  ┌──────────────┐  ┌──────────────┐  ┌────────────────────────────┐ │
-│  │  REST API     │  │   GraphQL    │  │  Exportação (EIP Translator)│ │
-│  │  /clientes   │  │  /graphql    │  │  /pedidos/:id/exportar     │ │
-│  │  /produtos   │  │  Query:      │  │  ?formato=json|xml         │ │
-│  │  /pedidos    │  │    pedidos   │  └────────────────────────────┘ │
+│  ┌──────────────┐  ┌──────────────┐  ┌────────────────────────────┐  │
+│  │  REST API    │  │   GraphQL    │  │ Exportação (EIP Translator)│  │
+│  │  /clientes   │  │  /graphql    │  │  /pedidos/:id/exportar     │  │
+│  │  /produtos   │  │  Query:      │  │  ?formato=json|xml         │  │
+│  │  /pedidos    │  │    pedidos   │  └────────────────────────────┘  │
 │  └──────────────┘  │    pedido    │                                  │
 │                    │  Mutation:   │                                  │
-│                    │    criarPedido│                                 │
+│                    │   criarPedido│                                  │
 │                    └──────────────┘                                  │
 │                                                                      │
 │  ┌────────────────────────────────────────────────────────────────┐  │
@@ -73,21 +73,25 @@ Este projeto é um sistema completo de back-office para gerenciamento de pedidos
 │                    RabbitMQ (:5672 / UI: :15672)                  │
 │                                                                   │
 │   ┌────────────────────┐     ┌────────────────────────────────┐   │
-│   │  pedidos.normal    │     │    pedidos.prioritaria          │   │
+│   │  pedidos.normal    │     │    pedidos.prioritaria         │   │
 │   └────────┬───────────┘     └──────────────┬─────────────────┘   │
-└────────────┼─────────────────────────────────┼────────────────────┘
-             │ AMQP consume                    │ AMQP consume
-             ▼                                 ▼
+└────────────┼────────────────────────────────┼─────────────────────┘
+             │ AMQP consume                   │ AMQP consume       |
+             └──────────────────────┬──────────────────────────────┘
+                                    ▼
 ┌──────────────────────────────────────────────────────────────────┐
-│               Workers / Consumers (mesmo processo NestJS)        │
+│         Pipeline de Consumers (mesmo processo NestJS)            │
 │                                                                  │
-│  ┌─────────────────┐  ┌─────────────────┐  ┌─────────────────┐  │
-│  │   Faturamento   │  │  Notificações   │  │    Estoque      │  │
-│  │  (simula NF-e)  │  │ (simula e-mail) │  │ (baixa DB real) │  │
-│  └─────────────────┘  └─────────────────┘  └─────────────────┘  │
+│  EstoqueConsumer (único subscriber das filas)                    │
+│      │                                                           │
+│      ├─ Etapa 1: baixa de estoque (transação + lock)             │
+│      ├─ Etapa 2: FaturamentoConsumer.processar()                 │
+│      └─ Etapa 3: NotificacoesConsumer.processar()                │
+│                                                                  │
+│  Ao fim: marca Pedido como FINALIZADO e faz ack da mensagem      │
 └──────────────────────────────────────────────────────────────────┘
-             │                                         │
-             ▼                                         ▼
+                                    │
+                                    ▼
 ┌──────────────────────────────────────────────────────────────────┐
 │             PostgreSQL (:5433)   banco: app_db                   │
 │                                                                  │
@@ -253,6 +257,8 @@ docker-compose up -d
 
 Aguarde alguns segundos para que o PostgreSQL inicialize e execute o `init.sql` automaticamente, criando todas as tabelas.
 
+> Observação: em ambientes com volume de banco já existente, o backend aplica migrações automaticamente na inicialização (`migrationsRun: true`) para manter o schema compatível.
+
 **4. Instalar dependências do backend**
 ```bash
 npm install
@@ -323,8 +329,9 @@ O frontend estará disponível em `http://localhost:5173`.
 | `id_pedido` | `BIGINT` (PK, auto) | Identificador único |
 | `id_cliente` | `BIGINT` (FK → Cliente) | Cliente do pedido |
 | `data_pedido` | `TIMESTAMPTZ` | Data/hora do pedido |
-| `status` | `VARCHAR(30)` | `ABERTO`, `PROCESSANDO`, `FECHADO` |
+| `status` | `VARCHAR(30)` | Ex.: `ABERTO`, `FINALIZADO` |
 | `observacao` | `TEXT` | Observação opcional |
+| `valor` | `NUMERIC(12,2)` | Valor informado/calculado do pedido |
 
 #### `ItemPedido`
 
@@ -498,18 +505,21 @@ interface PedidoCriadoPayload {
 
 #### Workers / Consumers
 
-Todos os consumers implementam `OnModuleInit` e `OnModuleDestroy` do NestJS, garantindo que a conexão com RabbitMQ seja estabelecida na inicialização e fechada graciosamente no encerramento.
+Arquitetura atual dos consumers:
+- Apenas o `EstoqueConsumer` consome diretamente as filas `pedidos.normal` e `pedidos.prioritaria`.
+- `FaturamentoConsumer` e `NotificacoesConsumer` não assinam fila; eles são etapas internas chamadas sequencialmente pelo `EstoqueConsumer`.
+- A mensagem só recebe `ack` após as 3 etapas concluírem com sucesso; em falha, ocorre `nack` com requeue.
 
 **FaturamentoConsumer**
-- Escuta: `pedidos.prioritaria` e `pedidos.normal`
-- `PREFETCH`: 5
+- Não escuta filas diretamente
+- É invocado como **Etapa 2** do pipeline (`processar`)
 - Simula emissão de Nota Fiscal Eletrônica com latência de 200–600ms (I/O simulado)
 - Gera número de NF aleatório e chave de acesso
 - Logs nos terminais com NF# e chave de acesso
 
 **NotificacoesConsumer**
-- Escuta: `pedidos.prioritaria` e `pedidos.normal`
-- `PREFETCH`: 10
+- Não escuta filas diretamente
+- É invocado como **Etapa 3** do pipeline (`processar`)
 - Registra log estruturado do evento (pedido, cliente, valor, data)
 - Simula envio de e-mail de confirmação com latência de 100–400ms
 - Gera protocolo de confirmação
@@ -517,8 +527,11 @@ Todos os consumers implementam `OnModuleInit` e `OnModuleDestroy` do NestJS, gar
 **EstoqueConsumer**
 - Escuta: `pedidos.prioritaria` e `pedidos.normal`
 - `PREFETCH`: 1 (serializado — evita race conditions em estoque)
+- Aplica delay observável de **5 segundos** antes do processamento para acompanhamento em console
 - **Operação real no banco de dados**: baixa o estoque de cada produto do pedido dentro de uma **transação atômica com lock pessimista** (`pessimistic_write`)
-- Se algum produto não tiver estoque suficiente, a transação é revertida e a mensagem é reenfileirada (`nack` com requeue)
+- Após a baixa, orquestra `FaturamentoConsumer` e `NotificacoesConsumer` em sequência
+- Ao final, marca o pedido como `FINALIZADO`
+- Se alguma etapa falhar, a mensagem é reenfileirada (`nack` com requeue)
 
 ---
 
@@ -621,6 +634,7 @@ O arquivo é retornado com o header `Content-Disposition: attachment; filename="
 | **Content-Based Router** | `src/rabbitmq/pedido.router.ts` | Inspeciona o payload do pedido e roteia para `pedidos.prioritaria` ou `pedidos.normal` com base no valor e na flag `urgente` |
 | **Message Translator** | `src/pedidos/exportacao/message-translator.service.ts` | Converte a representação canônica do pedido para JSON ou XML conforme solicitado |
 | **Publisher / Consumer** | `rabbitmq.service.ts` + `consumers/*.consumer.ts` | Desacopla a criação do pedido do seu processamento downstream |
+| **Processamento em Pipeline** | `src/rabbitmq/consumers/estoque.consumer.ts` | Orquestra etapas sequenciais de estoque → faturamento → notificações antes do `ack` |
 
 ---
 
@@ -830,12 +844,16 @@ docker exec -it projeto-final-postgres psql -U app_user -d app_db -c "SELECT * F
 - No terminal do backend (onde `npm run start:dev` está rodando), você verá:
   ```
   [CBR] Pedido #X roteado → "pedidos.normal"
-  [Faturamento][NORMAL] ⏳ Gerando nota fiscal para Pedido #X...
-  [Faturamento][NORMAL] ✅ Nota Fiscal emitida com sucesso!
-  [Notificações][NORMAL] 📋 Evento recebido: Pedido #X...
-  [Notificações][NORMAL] ✅ E-mail enviado com sucesso!
+  [Estoque][NORMAL] ⏸  Aguardando 5s antes de processar Pedido #X...
   [Estoque][NORMAL] ⏳ Processando baixa de estoque...
   [Estoque][NORMAL] ✅ Baixa de estoque concluída para Pedido #X
+  [Pipeline][NORMAL] ▶ Etapa 2 – Faturamento
+  [Faturamento][NORMAL] ⏳ Gerando nota fiscal para Pedido #X...
+  [Faturamento][NORMAL] ✅ Nota Fiscal emitida com sucesso!
+  [Pipeline][NORMAL] ▶ Etapa 3 – Notificações
+  [Notificações][NORMAL] 📋 Evento recebido: Pedido #X...
+  [Notificações][NORMAL] ✅ E-mail enviado com sucesso!
+  [Estoque][NORMAL] 🏁 Pedido #X marcado como FINALIZADO
   ```
 
 **Verificar estoque no banco:**
@@ -856,14 +874,27 @@ curl -X POST http://localhost:3000/pedidos \
     "idCliente": "1",
     "valor": 1500.00,
     "urgente": false,
-    "status": "ABERTO"
+    "status": "ABERTO",
+    "itens": [
+      { "idProduto": "1", "quantidade": 1 }
+    ]
   }'
 ```
 
-**Verificar:** No terminal do backend, o log deve mostrar:
+**Verificar:** No terminal do backend, o log deve mostrar o roteamento e a sequência completa do pipeline:
 ```
 [CBR] Pedido #X roteado → "pedidos.prioritaria"
 Motivo: valor R$ 1500.00 > limite R$ 1000.00
+[Estoque][PRIORITÁRIA] ⏸  Aguardando 5s antes de processar Pedido #X...
+[Estoque][PRIORITÁRIA] ⏳ Processando baixa de estoque...
+[Estoque][PRIORITÁRIA] ✅ Baixa de estoque concluída para Pedido #X
+[Pipeline][PRIORITÁRIA] ▶ Etapa 2 – Faturamento
+[Faturamento][PRIORITÁRIA] ⏳ Gerando nota fiscal para Pedido #X...
+[Faturamento][PRIORITÁRIA] ✅ Nota Fiscal emitida com sucesso!
+[Pipeline][PRIORITÁRIA] ▶ Etapa 3 – Notificações
+[Notificações][PRIORITÁRIA] 📋 Evento recebido: Pedido #X...
+[Notificações][PRIORITÁRIA] ✅ E-mail enviado com sucesso!
+[Estoque][PRIORITÁRIA] 🏁 Pedido #X marcado como FINALIZADO
 ```
 
 ---
@@ -877,14 +908,27 @@ curl -X POST http://localhost:3000/pedidos \
     "idCliente": "1",
     "valor": 50.00,
     "urgente": true,
-    "status": "ABERTO"
+    "status": "ABERTO",
+    "itens": [
+      { "idProduto": "1", "quantidade": 1 }
+    ]
   }'
 ```
 
-**Verificar:** Mesmo com valor baixo, o log mostrará:
+**Verificar:** Mesmo com valor baixo, o log mostrará a regra de urgência e a mesma cadeia sequencial:
 ```
 [CBR] Pedido #X roteado → "pedidos.prioritaria"
 Motivo: flag urgente=true
+[Estoque][PRIORITÁRIA] ⏸  Aguardando 5s antes de processar Pedido #X...
+[Estoque][PRIORITÁRIA] ⏳ Processando baixa de estoque...
+[Estoque][PRIORITÁRIA] ✅ Baixa de estoque concluída para Pedido #X
+[Pipeline][PRIORITÁRIA] ▶ Etapa 2 – Faturamento
+[Faturamento][PRIORITÁRIA] ⏳ Gerando nota fiscal para Pedido #X...
+[Faturamento][PRIORITÁRIA] ✅ Nota Fiscal emitida com sucesso!
+[Pipeline][PRIORITÁRIA] ▶ Etapa 3 – Notificações
+[Notificações][PRIORITÁRIA] 📋 Evento recebido: Pedido #X...
+[Notificações][PRIORITÁRIA] ✅ E-mail enviado com sucesso!
+[Estoque][PRIORITÁRIA] 🏁 Pedido #X marcado como FINALIZADO
 ```
 
 ---

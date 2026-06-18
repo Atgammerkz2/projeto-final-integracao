@@ -2,16 +2,16 @@
 
 /* ─── Design Tokens ─────────────────────────────────────────────────────── */
 :root {
-  --bg-base:      #07070f;
-  --bg-surface:   #0f0f1a;
-  --bg-elevated:  #16162a;
-  --bg-card:      #1a1a2e;
-  --bg-input:     #12122080;
+  --bg-base:      #f3f6fb;
+  --bg-surface:   #ffffff;
+  --bg-elevated:  #eef2f8;
+  --bg-card:      #ffffff;
+  --bg-input:     #ffffffcc;
 
-  --accent:       #6366f1;
-  --accent-hover: #4f46e5;
-  --accent-glow:  #6366f140;
-  --accent-2:     #8b5cf6;
+  --accent:       #2563eb;
+  --accent-hover: #1d4ed8;
+  --accent-glow:  #2563eb1f;
+  --accent-2:     #06b6d4;
 
   --success:      #10b981;
   --success-bg:   #10b98115;
@@ -19,20 +19,20 @@
   --error-bg:     #ef444415;
   --warning:      #f59e0b;
 
-  --text-primary:   #f1f5f9;
-  --text-secondary: #94a3b8;
-  --text-muted:     #475569;
+  --text-primary:   #0f172a;
+  --text-secondary: #334155;
+  --text-muted:     #64748b;
 
-  --border:       #ffffff10;
-  --border-focus: #6366f160;
+  --border:       #0f172a1a;
+  --border-focus: #2563eb4d;
 
   --radius-sm:  6px;
   --radius-md:  10px;
   --radius-lg:  16px;
   --radius-xl:  24px;
 
-  --shadow-card: 0 4px 24px #00000040, 0 1px 4px #00000030;
-  --shadow-glow: 0 0 40px #6366f120;
+  --shadow-card: 0 10px 30px #0f172a14, 0 2px 8px #0f172a0f;
+  --shadow-glow: 0 0 40px #2563eb1a;
 
   --sidebar-w: 240px;
   --transition: 0.2s cubic-bezier(0.4, 0, 0.2, 1);
@@ -88,7 +88,7 @@ body {
 .sidebar-logo h1 {
   font-size: 18px;
   font-weight: 800;
-  background: linear-gradient(135deg, #6366f1, #8b5cf6, #a78bfa);
+  background: linear-gradient(135deg, #2563eb, #06b6d4, #0ea5e9);
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
   background-clip: text;
@@ -304,7 +304,7 @@ body {
 
 .form-select {
   cursor: pointer;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='%2394a3b8' viewBox='0 0 20 20'%3E%3Cpath d='M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='%2364748b' viewBox='0 0 20 20'%3E%3Cpath d='M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: right 12px center;
   background-size: 16px;
@@ -511,9 +511,9 @@ tbody td:first-child { color: var(--text-primary); font-weight: 600; }
   text-transform: uppercase;
 }
 
-.badge-aberto   { background: #3b82f615; color: #60a5fa; border: 1px solid #3b82f625; }
-.badge-fechado  { background: #10b98115; color: #34d399; border: 1px solid #10b98125; }
-.badge-cancelado{ background: #ef444415; color: #f87171; border: 1px solid #ef444425; }
+.badge-aberto   { background: #3b82f615; color: #1d4ed8; border: 1px solid #3b82f633; }
+.badge-fechado  { background: #10b98115; color: #047857; border: 1px solid #10b98133; }
+.badge-cancelado{ background: #ef444415; color: #b91c1c; border: 1px solid #ef444433; }
 .badge-default  { background: var(--bg-elevated); color: var(--text-muted); border: 1px solid var(--border); }
 
 /* ─── Stats Cards ────────────────────────────────────────────────────────── */
@@ -619,7 +619,7 @@ tbody td:first-child { color: var(--text-primary); font-weight: 600; }
 .modal-overlay {
   position: fixed;
   inset: 0;
-  background: #000000a0;
+  background: #0f172a59;
   backdrop-filter: blur(4px);
   display: flex;
   align-items: center;
@@ -640,7 +640,7 @@ tbody td:first-child { color: var(--text-primary); font-weight: 600; }
   padding: 32px;
   width: 100%;
   max-width: 500px;
-  box-shadow: var(--shadow-card), 0 0 80px #00000080;
+  box-shadow: var(--shadow-card), 0 0 80px #0f172a24;
   animation: slideUp 0.3s cubic-bezier(0.16, 1, 0.3, 1);
   position: relative;
 }

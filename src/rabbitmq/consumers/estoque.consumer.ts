@@ -5,7 +5,12 @@ import { DataSource, Repository } from 'typeorm';
 import { RabbitMQService } from '../rabbitmq.service';
 import { PedidoCriadoPayload, ItemPedidoPayload } from '../pedido-criado.payload';
 import { Produto } from '../../produtos/produto.entity';
+import { Pedido } from '../../pedidos/pedido.entity';
 import { QUEUES } from '../queue-names';
+import { FaturamentoConsumer } from './faturamento.consumer';
+import { NotificacoesConsumer } from './notificacoes.consumer';
+
+const DELAY_MS = 5_000;
 
 const PREFETCH = 1; // Operações de estoque são críticas – processa uma por vez
 
@@ -28,7 +33,11 @@ export class EstoqueConsumer implements OnModuleInit, OnModuleDestroy {
     private readonly rabbitMQService: RabbitMQService,
     @InjectRepository(Produto)
     private readonly produtosRepository: Repository<Produto>,
+    @InjectRepository(Pedido)
+    private readonly pedidosRepository: Repository<Pedido>,
     private readonly dataSource: DataSource,
+    private readonly faturamentoConsumer: FaturamentoConsumer,
+    private readonly notificacoesConsumer: NotificacoesConsumer,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -67,7 +76,20 @@ export class EstoqueConsumer implements OnModuleInit, OnModuleDestroy {
     }
 
     try {
+      this.logger.log(
+        `[Estoque]${tag} ⏸  Aguardando ${DELAY_MS / 1000}s antes de processar Pedido #${payload.pedidoId}…`,
+      );
+      await new Promise((resolve) => setTimeout(resolve, DELAY_MS));
+
       await this.baixarEstoque(payload, tag);
+
+      this.logger.log(`[Pipeline]${tag} ▶ Etapa 2 – Faturamento`);
+      await this.faturamentoConsumer.processar(payload, tag);
+
+      this.logger.log(`[Pipeline]${tag} ▶ Etapa 3 – Notificações`);
+      await this.notificacoesConsumer.processar(payload, tag);
+
+      await this.marcarPedidoFinalizado(payload.pedidoId, tag);
       this.channel!.ack(msg);
     } catch (error) {
       this.logger.error(`[Estoque]${tag} Falha ao processar mensagem – reenfileirando`, error);
@@ -127,5 +149,18 @@ export class EstoqueConsumer implements OnModuleInit, OnModuleDestroy {
     this.logger.log(
       `[Estoque]${tag} ✅ Baixa de estoque concluída para Pedido #${payload.pedidoId}`,
     );
+  }
+
+  private async marcarPedidoFinalizado(pedidoId: string, tag: string): Promise<void> {
+    const resultado = await this.pedidosRepository.update(
+      { id: pedidoId },
+      { status: 'FINALIZADO' },
+    );
+
+    if (resultado.affected && resultado.affected > 0) {
+      this.logger.log(`[Estoque]${tag} 🏁 Pedido #${pedidoId} marcado como FINALIZADO`);
+    } else {
+      this.logger.warn(`[Estoque]${tag} ⚠️  Pedido #${pedidoId} não encontrado ao tentar marcar como FINALIZADO`);
+    }
   }
 }

@@ -29,6 +29,7 @@ CREATE TABLE "Pedido" (
     "data_pedido" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     "status" VARCHAR(30) NOT NULL DEFAULT 'ABERTO',
     "observacao" TEXT,
+    "valor" NUMERIC(12,2),
     CONSTRAINT "fk_pedido_cliente"
         FOREIGN KEY ("id_cliente")
         REFERENCES "Cliente" ("id_cliente")

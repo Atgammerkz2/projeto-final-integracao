@@ -7,6 +7,7 @@ import { join } from 'path';
 import { ClientesModule } from './clientes/clientes.module';
 import { PedidosModule } from './pedidos/pedidos.module';
 import { ProdutosModule } from './produtos/produtos.module';
+import { AddPedidoValorColumn1718730000000 } from './database/migrations/1718730000000-add-pedido-valor-column';
 
 @Module({
   imports: [
@@ -25,6 +26,8 @@ import { ProdutosModule } from './produtos/produtos.module';
         database: configService.get<string>('DB_DATABASE', 'app_db'),
         autoLoadEntities: true,
         synchronize: false,
+        migrationsRun: true,
+        migrations: [AddPedidoValorColumn1718730000000],
         retryAttempts: 3,
         retryDelay: 3000,
       }),
@@ -43,4 +46,4 @@ import { ProdutosModule } from './produtos/produtos.module';
     PedidosModule,
   ],
 })
-export class AppModule {}
+export class AppModule {}

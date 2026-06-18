@@ -19,6 +19,9 @@ export class Pedido {
   @Column({ name: 'observacao', type: 'text', nullable: true })
   observacao!: string | null;
 
+  @Column({ name: 'valor', type: 'numeric', precision: 12, scale: 2, nullable: true })
+  valor!: number | null;
+
   @ManyToOne(() => Cliente, (cliente) => cliente.pedidos, { onDelete: 'RESTRICT' })
   @JoinColumn({ name: 'id_cliente' })
   cliente?: Cliente;

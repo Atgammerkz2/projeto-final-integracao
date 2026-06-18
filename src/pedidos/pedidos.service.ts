@@ -83,11 +83,18 @@ export class PedidosService {
 			await this.pedidosRepository.save(pedidoSalvo);
 		}
 
+		const itensSalvos = await this.itensRepository.find({ where: { idPedido: pedidoSalvo.id } });
+
 		const filaDestino = await this.pedidoRouter.route({
 			pedidoId: pedidoSalvo.id,
 			clienteId: pedidoSalvo.idCliente,
 			valor: valorFinal,
 			urgente: createPedidoDto.urgente ?? false,
+			itens: itensSalvos.map((item) => ({
+				produtoId: item.idProduto,
+				quantidade: item.quantidade,
+				precoUnitario: parseFloat(item.precoUnitario as unknown as string),
+			})),
 		});
 
 		this.logger.log(
@@ -97,4 +104,4 @@ export class PedidosService {
 		return pedidoSalvo;
 	}
 }
-
+
